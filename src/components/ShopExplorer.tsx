@@ -41,7 +41,9 @@ export function ShopExplorer({
   admin?: boolean;
   onLogout?: () => void;
 }) {
-  const { data: shops = [], isLoading, isError, error, refetch } = useShopsQuery();
+  const { data, isLoading, isError, error, refetch } = useShopsQuery({ fallback: !admin });
+  const shops = useMemo(() => data?.shops ?? [], [data]);
+  const snapshotAt = data?.snapshotAt ?? null;
   const addMut = useAddShop();
   const updateMut = useUpdateShop();
   const deleteMut = useDeleteShop();
@@ -85,6 +87,14 @@ export function ShopExplorer({
       d.getDate(),
     ).padStart(2, "0")}`;
   }, [shops]);
+
+  // 스냅샷으로 보여주는 중이면 그 기준일 (예: 12월 8일)
+  const snapshotLabel = useMemo(() => {
+    if (!snapshotAt) return null;
+    const d = new Date(snapshotAt);
+    if (Number.isNaN(d.getTime())) return null;
+    return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  }, [snapshotAt]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -259,6 +269,12 @@ export function ShopExplorer({
               <p className="text-xs text-muted-foreground">DB 기준일 {asOfDate}</p>
             )}
           </div>
+
+          {snapshotAt && (
+            <p className="rounded-xl bg-muted px-3 py-2 text-xs text-muted-foreground">
+              최신 정보를 불러오지 못해 {snapshotLabel ?? "이전"} 기준 정보를 보여드려요.
+            </p>
+          )}
 
           {/* 로딩 / 에러 / 목록 */}
           {isLoading ? (

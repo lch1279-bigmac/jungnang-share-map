@@ -41,3 +41,6 @@ supabase/.temp/
 *.njsproj
 *.sln
 *.sw?
+
+# Build-time snapshot (scripts/snapshot-shops.mjs)
+public/shops-snapshot.json

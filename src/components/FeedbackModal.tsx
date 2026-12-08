@@ -127,7 +127,7 @@ export function FeedbackModal({
 
             {error && (
               <p className="rounded-xl bg-destructive/10 px-3 py-2 text-center text-xs font-semibold text-destructive">
-                전송에 실패했어요. 잠시 후 다시 시도해 주세요.
+                지금은 의견 접수가 잠시 중단됐어요. 잠시 후 다시 시도해 주세요.
               </p>
             )}
 

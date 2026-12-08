@@ -96,16 +96,28 @@ on conflict do nothing;
 
 4. 권장 설정: Supabase의 Authentication → Providers → Email에서 **Allow new users to sign up**을 꺼서 외부인의 계정 생성을 막습니다.
 
-## 자동 정지 방지 (keep-alive)
+## Supabase 일시정지 대비 (정적 스냅샷)
 
-Supabase 무료 플랜은 **7일간 활동이 없으면 프로젝트가 일시정지**됩니다. 정지돼도 대시보드에서 90일 안에는 복구할 수 있습니다. 단순 조회(읽기) 핑은 활동으로 인정되지 않아 정지된 적이 있어서, 지금은 DB에 실제로 기록하는 함수를 호출합니다.
+Supabase 무료 플랜은 **활동이 없으면 프로젝트가 일시정지**됩니다 (복구는 대시보드에서 90일 안에 가능). 매일 읽기·쓰기 핑을 보내도 정지를 막지 못해서, 지금은 **정지돼도 주민 화면이 계속 보이도록** 구성했습니다.
 
-- `supabase/migrations/20260804000007_keepalive.sql`을 SQL Editor에서 한 번 실행해 `keepalive()` 함수와 기록용 테이블을 만들어야 합니다. 테이블은 직접 읽거나 쓸 수 없고 함수로만 갱신됩니다.
-- `.github/workflows/keepalive.yml`이 매일 한 번 이 함수를 호출합니다.
-- GitHub 저장소 Settings → Secrets and variables → Actions에 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`를 등록해야 합니다 (공개용 키만 사용, 서비스 키 금지).
-- Actions 탭에서 수동 실행해 성공 여부를 확인할 수 있고, 실패하면 GitHub 알림이 옵니다. 실패 메일이 오면 대시보드에서 프로젝트가 정지됐는지부터 확인하세요.
+| 상황 | 주민 화면 | 관리자 화면 · 의견 보내기 |
+|---|---|---|
+| Supabase 정상 | 실시간 목록 | 정상 |
+| Supabase 정지 | 스냅샷 목록 + "○월 ○일 기준 정보" 안내 | 불가, 복구 안내 문구 표시 |
+
+동작 방식:
+- **빌드 시 스냅샷:** `bun run build`가 먼저 `scripts/snapshot-shops.mjs`를 실행해 공개 가게 목록을 `public/shops-snapshot.json`으로 저장합니다 (저장소에는 커밋하지 않음).
+- **정지 중 빌드는 실패:** Supabase에 접속할 수 없으면 빌드를 일부러 실패시킵니다. Vercel은 직전 배포를 유지하므로 마지막 스냅샷이 계속 보입니다. 정지 중에는 코드 배포도 되지 않으니 먼저 복구하세요.
+- **주민 화면 전환:** Supabase가 4초 안에 응답하지 않으면 스냅샷으로 표시합니다 (`src/data/shopsStore.ts`). 관리자 화면은 스냅샷을 쓰지 않습니다.
+- **매일 점검 (`.github/workflows/keepalive.yml`):** 하루 한 번 Supabase를 확인해, 정상이면 Vercel 재배포로 스냅샷을 갱신하고, 정지됐으면 실패 메일을 보냅니다. **실패 메일 = 대시보드에서 복구하라는 신호**입니다.
+
+필요한 설정:
+- GitHub 저장소 Settings → Secrets and variables → Actions에 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`(공개용 키만), `VERCEL_DEPLOY_HOOK_URL`을 등록합니다.
+- `VERCEL_DEPLOY_HOOK_URL`은 Vercel 프로젝트 → Settings → Git → Deploy Hooks에서 `main` 브랜치로 만든 주소입니다. 주소를 아는 사람은 재배포를 실행할 수 있으니 공유하지 마세요.
+- Vercel 환경변수 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`가 빌드에도 적용되어야 합니다.
+- 로컬에서 환경변수 없이 빌드하려면 `SNAPSHOT_OPTIONAL=1 bun run build`를 씁니다.
 - 저장소에 오래 활동이 없으면 GitHub이 예약 실행을 멈출 수 있으니, 알림이 오면 Actions 탭에서 다시 켜 주세요.
-- 이 방식이 실제로 정지를 막는지는 적용 후 8~10일 이상 지켜봐야 알 수 있습니다. 그래도 정지되면 Pro 플랜이나 정적 데이터 방식을 검토하세요.
+- 이전에 쓰던 `keepalive()` 함수(`20260804000007_keepalive.sql`)는 더 이상 호출하지 않지만 DB에 남아 있어도 문제없습니다.
 
 ## 운영 메모
 

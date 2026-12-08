@@ -50,15 +50,47 @@ function toDbFields(shop: Shop) {
   return { ...rest, address_detail: addressDetail };
 }
 
+/** 가게 목록 + 출처. snapshotAt이 있으면 정적 스냅샷(그 시각 기준)에서 온 목록이다. */
+export interface ShopsData {
+  shops: ShopRecord[];
+  snapshotAt: string | null;
+}
+
+// Supabase(무료 플랜)가 일시정지되면 접속이 실패하고, 라이브러리가 몇 번 재시도한다.
+// 이 시간 안에 못 받으면 기다리지 않고 스냅샷으로 넘어간다.
+const LIVE_TIMEOUT_MS = 4_000;
+
 async function fetchShops(): Promise<ShopRecord[]> {
   const { data, error } = await supabase
     .from("shops")
     .select(SELECT_COLS)
     .is("deleted_at", null)
     .order("sort_order", { ascending: true })
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: true })
+    .abortSignal(AbortSignal.timeout(LIVE_TIMEOUT_MS));
   if (error) throw error;
   return (data ?? []).map(mapRow);
+}
+
+// 빌드 때 scripts/snapshot-shops.mjs 가 만든 public/shops-snapshot.json
+async function fetchSnapshot(): Promise<ShopsData> {
+  const res = await fetch("/shops-snapshot.json", { cache: "no-cache" });
+  if (!res.ok) throw new Error(`snapshot HTTP ${res.status}`);
+  const json = (await res.json()) as { generatedAt: string; shops: ShopRecord[] };
+  return { shops: json.shops, snapshotAt: json.generatedAt };
+}
+
+async function fetchShopsWithFallback(fallback: boolean): Promise<ShopsData> {
+  try {
+    return { shops: await fetchShops(), snapshotAt: null };
+  } catch (liveError) {
+    if (!fallback) throw liveError;
+    try {
+      return await fetchSnapshot();
+    } catch {
+      throw liveError;
+    }
+  }
 }
 
 async function fetchDeletedShops(): Promise<DeletedShopRecord[]> {
@@ -71,11 +103,15 @@ async function fetchDeletedShops(): Promise<DeletedShopRecord[]> {
   return (data ?? []).map((r) => ({ ...mapRow(r), deletedAt: r.deleted_at as string }));
 }
 
-/** 가게 목록 조회 (공개·관리자 공통). 삭제된 항목은 제외. */
-export function useShopsQuery() {
+/**
+ * 가게 목록 조회 (공개·관리자 공통). 삭제된 항목은 제외.
+ * fallback=true(공개 화면)면 Supabase가 응답하지 않을 때 정적 스냅샷을 대신 보여준다.
+ * 관리자 화면은 오래된 목록을 고치는 일이 없도록 스냅샷을 쓰지 않는다.
+ */
+export function useShopsQuery({ fallback = false }: { fallback?: boolean } = {}) {
   return useQuery({
-    queryKey: SHOPS_QUERY_KEY,
-    queryFn: fetchShops,
+    queryKey: [...SHOPS_QUERY_KEY, fallback ? "public" : "admin"],
+    queryFn: () => fetchShopsWithFallback(fallback),
     staleTime: 30_000,
   });
 }

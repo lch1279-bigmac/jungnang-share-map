@@ -95,7 +95,7 @@ function AdminGate({
       <p className="text-sm font-semibold text-foreground">
         {state === "no"
           ? "관리자 권한이 없는 계정이에요."
-          : "권한을 확인하지 못했어요. 잠시 후 다시 시도해 주세요."}
+          : "권한을 확인하지 못했어요. 서버가 일시정지됐을 수 있어요. Supabase 대시보드에서 복구한 뒤 다시 시도해 주세요."}
       </p>
       {email && <p className="text-xs text-muted-foreground">{email}</p>}
       <button
@@ -107,6 +107,22 @@ function AdminGate({
       </button>
     </div>
   );
+}
+
+// 어떤 HTTP 응답이든 오면 살아 있는 것. 무료 플랜 일시정지 중에는 접속 자체가 실패한다.
+async function isSupabaseReachable(): Promise<boolean> {
+  const url = import.meta.env.VITE_SUPABASE_URL;
+  const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) return true;
+  try {
+    await fetch(`${url.replace(/\/$/, "")}/auth/v1/health`, {
+      headers: { apikey: key },
+      signal: AbortSignal.timeout(6_000),
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function LoginForm() {
@@ -128,6 +144,14 @@ function LoginForm() {
   async function signInWithGoogle() {
     setSubmitting(true);
     setError(null);
+    // 일시정지된 Supabase로 보내면 브라우저가 열리지 않는 주소로 이동하므로 먼저 응답하는지 확인한다.
+    if (!(await isSupabaseReachable())) {
+      setSubmitting(false);
+      setError(
+        "관리 서버(Supabase)가 일시정지 상태예요. Supabase 대시보드에서 프로젝트를 복구한 뒤 다시 로그인해 주세요.",
+      );
+      return;
+    }
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: `${window.location.origin}/admin` },
